@@ -95,6 +95,10 @@ export interface Corrida {
   valor_negociado?: number | null;
   taxa_plataforma_pct_snapshot?: number | null;
   valor_motorista_estimado?: number | null;
+  // Negocia (Etapa 18): contraproposta do motorista + estado da negociação
+  contraproposta_valor?: number | null;
+  contraproposta_motorista_id?: string | null;
+  negociacao_status?: 'aguardando_motorista' | 'contraproposta' | 'aceita' | 'recusada' | null;
   created_at: string;
   updated_at: string;
   aceita_em?: string | null;

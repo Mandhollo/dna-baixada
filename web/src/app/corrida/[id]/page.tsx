@@ -350,6 +350,24 @@ export default function CorridaAtivaPage() {
     setActionLoading(false);
   }, [id, actionLoading, codigoDigitado]);
 
+  // Negocia (Etapa 18): passageiro aceita/recusa a contraproposta do motorista
+  const [negMsg, setNegMsg] = useState<string | null>(null);
+  const responderContraproposta = useCallback(async (acao: 'aceitar_contraproposta' | 'recusar_contraproposta') => {
+    if (actionLoading) return;
+    setActionLoading(true); setNegMsg(null);
+    try {
+      const resp = await fetch(`/api/corridas/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao_negociacao: acao }),
+      });
+      const j = await resp.json().catch(() => null);
+      if (!resp.ok) setNegMsg(j?.error ?? 'Não foi possível responder agora. Tente novamente.');
+      // sucesso: o realtime da página atualiza a corrida (status/preço/motorista)
+    } catch { setNegMsg('Erro de conexão. Tente novamente.'); }
+    setActionLoading(false);
+  }, [id, actionLoading]);
+
   const handleFinalizar = useCallback(async () => {
     if (actionLoading) return;
     setActionLoading(true);
@@ -717,6 +735,42 @@ export default function CorridaAtivaPage() {
               Quem vai embarcar: <b className="text-foreground">{corrida.para_terceiro_nome}</b>
               {corrida.para_terceiro_telefone ? <span className="text-foreground-muted"> · {corrida.para_terceiro_telefone}</span> : null}
             </p>
+          </motion.div>
+        )}
+
+        {/* ════════ Negocia (Etapa 18): contraproposta aguardando o passageiro ════════ */}
+        {corrida.negociacao_status === 'contraproposta' && corrida.contraproposta_valor != null && corrida.passageiro_id === user?.id && corrida.status === 'aguardando' && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.22, duration: 0.4 }}
+            className="mb-4 rounded-2xl border border-secondary/40 bg-secondary/5 p-5 shadow-sm"
+          >
+            <p className="flex items-center gap-2 text-sm font-bold text-foreground">
+              💬 Um motorista contrapropôs: <span className="text-secondary">{formatBRL(Number(corrida.contraproposta_valor))}</span>
+            </p>
+            <p className="mt-1 text-xs text-foreground-muted">
+              Estimado original: {corrida.preco_estimado ? formatBRL(Number(corrida.preco_estimado)) : '—'}
+              {corrida.valor_negociado != null ? ` · sua proposta: ${formatBRL(Number(corrida.valor_negociado))}` : ''}
+            </p>
+            {negMsg && <p className="mt-2 flex items-center gap-2 text-sm font-medium text-accent2"><AlertTriangle className="h-4 w-4 shrink-0" />{negMsg}</p>}
+            <div className="mt-3 flex gap-2">
+              <button
+                onClick={() => void responderContraproposta('aceitar_contraproposta')}
+                disabled={actionLoading}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-secondary px-4 py-3 text-sm font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+              >
+                <CheckCircle className="h-4 w-4" /> Aceitar contraproposta
+              </button>
+              <button
+                onClick={() => void responderContraproposta('recusar_contraproposta')}
+                disabled={actionLoading}
+                className="rounded-xl border border-border bg-surface-elevated px-4 py-3 text-sm font-bold text-foreground-secondary transition hover:bg-surface disabled:opacity-50"
+              >
+                Recusar
+              </button>
+            </div>
+            <p className="mt-2 text-[11px] text-foreground-muted">Aceitando, a corrida fica com este motorista pelo valor contraproposto.</p>
           </motion.div>
         )}
 

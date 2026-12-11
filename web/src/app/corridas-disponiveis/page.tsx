@@ -276,6 +276,7 @@ export default function CorridasDisponiveisPage() {
                   key={corrida.id}
                   corrida={corrida}
                   onAccept={handleAceitar}
+                  onNegociado={() => { void fetchCorridas(); }}
                   accepting={aceitandoId === corrida.id}
                   disabled={aceitandoId !== null}
                 />
@@ -295,15 +296,40 @@ export default function CorridasDisponiveisPage() {
 function RideCard({
   corrida,
   onAccept,
+  onNegociado,
   accepting,
   disabled,
 }: {
   corrida: CorridaDisponivel;
   onAccept: (id: string) => void;
+  onNegociado?: () => void;
   accepting: boolean;
   disabled: boolean;
 }) {
   const tipo = getTipoConfig(corrida.tipo);
+  // Negocia (Etapa 18): contraproposta do motorista via API
+  const [contraValor, setContraValor] = useState('');
+  const [negBusy, setNegBusy] = useState(false);
+  const [negMsg, setNegMsg] = useState<string | null>(null);
+  const negociar = async (acao: 'aceitar_proposta' | 'contrapropor') => {
+    if (negBusy) return;
+    const contraproposta_valor = Number(String(contraValor).replace(',', '.'));
+    if (acao === 'contrapropor' && !(contraproposta_valor >= 5)) { setNegMsg('Informe um valor de contraproposta (mínimo R$ 5).'); return; }
+    setNegBusy(true); setNegMsg(null);
+    try {
+      const resp = await fetch(`/api/corridas/${corrida.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ acao_negociacao: acao, ...(acao === 'contrapropor' ? { contraproposta_valor } : {}) }),
+      });
+      const j = await resp.json().catch(() => null);
+      if (!resp.ok) { setNegMsg(j?.error ?? 'Não foi possível negociar agora.'); return; }
+      if (acao === 'aceitar_proposta') { onAccept(corrida.id); return; }
+      setNegMsg('Contraproposta enviada 💬 O passageiro decide na tela da corrida.');
+      onNegociado?.();
+    } catch { setNegMsg('Erro de conexão. Tente novamente.'); }
+    setNegBusy(false);
+  };
   // Etapa 17 (padrão 99): split transparente na decisão do motorista.
   // Usa o snapshot gravado na solicitação; fallback = taxa padrão do tipo.
   const split = corrida.preco_estimado
@@ -414,6 +440,30 @@ function RideCard({
           )}
           {corrida.valor_negociado != null && (
             <p className="text-foreground-muted">Passageiro propõe pagar <b className="text-foreground">{formatCurrency(corrida.valor_negociado)}</b> nesta corrida</p>
+          )}
+          {corrida.negociacao_status === 'contraproposta' && corrida.contraproposta_valor != null && (
+            <p className="text-foreground-muted">Contraproposta ativa: <b className="text-foreground">{formatCurrency(corrida.contraproposta_valor)}</b> (aguardando o passageiro)</p>
+          )}
+          {corrida.valor_negociado != null && (
+            <div className="pt-2">
+              <div className="flex flex-wrap gap-2">
+                <button onClick={() => void negociar('aceitar_proposta')} disabled={negBusy || disabled} className="rounded-lg bg-secondary px-3 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50">
+                  Aceitar por {formatCurrency(corrida.valor_negociado)}
+                </button>
+                <button onClick={() => void negociar('contrapropor')} disabled={negBusy || disabled} className="rounded-lg border border-border bg-background px-3 py-2 text-xs font-bold text-foreground transition hover:bg-surface disabled:opacity-50">
+                  Contrapropor
+                </button>
+              </div>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={contraValor}
+                onChange={(e) => setContraValor(e.target.value.replace(/[^\d.,]/g, ''))}
+                placeholder="Seu valor de contraproposta (R$)"
+                className="mt-2 w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-foreground-muted/50 focus:border-secondary focus:outline-none"
+              />
+              {negMsg && <p className="pt-1 text-[11px] font-medium text-foreground-secondary">{negMsg}</p>}
+            </div>
           )}
         </div>
       )}

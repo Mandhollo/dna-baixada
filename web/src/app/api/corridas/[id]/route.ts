@@ -145,10 +145,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     const { id } = await context.params;
 
-    // First fetch the corrida to verify ownership
+    // First fetch the corrida to verify ownership.
+    // select('*') de propósito: seguro mesmo antes de rodar os SQLs das Etapas 17/18.
     const { data: existing, error: fetchError } = await supabase
       .from('corridas')
-      .select('passageiro_id, motorista_id, codigo_embarque')
+      .select('*')
       .eq('id', id)
       .single();
 
@@ -162,11 +163,79 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const corrida = existing as Record<string, unknown>;
     const isPassageiro = corrida.passageiro_id === user.id;
     const isMotorista = corrida.motorista_id === user.id;
+
+    const body = await request.json();
+
+    // ═══ Negocia (Etapa 18): negociação de preço com guarda server-side ═══
+    // aceitar_proposta / contrapropor: motorista (ainda não atribuído à corrida)
+    // aceitar_contraproposta / recusar_contraproposta: passageiro dono da corrida
+    if (body.acao_negociacao) {
+      const acao = String(body.acao_negociacao);
+      const fail = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
+      const pctPadrao: Record<string, number> = { urbana: 15, executivo: 12, eletrico_hibrido: 12, transfer_aeroporto: 10, transfer_rodoviaria: 12, transfer_hotel: 12, transfer_cruzeiro: 10, city_tour: 10, passeio_turistico: 12 };
+      const pct = Number(corrida.taxa_plataforma_pct_snapshot ?? pctPadrao[String(corrida.tipo ?? 'urbana')] ?? 15);
+      const motoristaRecebe = (v: number) => Math.round(v * (1 - pct / 100) * 100) / 100;
+      // rename para não colidir com o bloco de update abaixo
+      let negUpdate: Record<string, unknown> | null = null;
+
+      if (acao === 'aceitar_proposta' || acao === 'contrapropor') {
+        const { data: prof } = await supabase.from('profiles').select('role').eq('id', user.id).single();
+        if ((prof as { role?: string } | null)?.role !== 'motorista') return fail('Apenas motorista pode fazer isso.', 403);
+        if (corrida.status !== 'aguardando') return fail('Esta corrida não está mais aguardando motorista.');
+      }
+
+      if (acao === 'aceitar_proposta') {
+        const v = Number(corrida.valor_negociado ?? 0);
+        if (!(v > 0)) return fail('Esta corrida não tem valor proposto pelo passageiro.');
+        negUpdate = {
+          status: 'aceita', motorista_id: user.id, aceita_em: new Date().toISOString(),
+          preco_estimado: v, valor_motorista_estimado: motoristaRecebe(v), negociacao_status: 'aceita',
+        };
+      } else if (acao === 'contrapropor') {
+        const v = Number(body.contraproposta_valor ?? 0);
+        if (!(v >= 5)) return fail('Valor contraproposto inválido (mínimo R$ 5).');
+        negUpdate = {
+          contraproposta_valor: Math.round(v * 100) / 100,
+          contraproposta_motorista_id: user.id, negociacao_status: 'contraproposta',
+        };
+      } else if (acao === 'aceitar_contraproposta') {
+        if (!isPassageiro) return fail('Apenas o passageiro pode aceitar a contraproposta.', 403);
+        if (corrida.status !== 'aguardando' || corrida.negociacao_status !== 'contraproposta') return fail('Não há contraproposta ativa nesta corrida.');
+        const v = Number(corrida.contraproposta_valor ?? 0);
+        const motId = String(corrida.contraproposta_motorista_id ?? '');
+        if (!(v > 0) || !motId) return fail('Contraproposta inválida ou expirada.');
+        negUpdate = {
+          status: 'aceita', motorista_id: motId, aceita_em: new Date().toISOString(),
+          preco_estimado: v, valor_motorista_estimado: motoristaRecebe(v), negociacao_status: 'aceita',
+        };
+      } else if (acao === 'recusar_contraproposta') {
+        if (!isPassageiro) return fail('Apenas o passageiro pode recusar a contraproposta.', 403);
+        if (corrida.status !== 'aguardando' || corrida.negociacao_status !== 'contraproposta') return fail('Não há contraproposta ativa nesta corrida.');
+        negUpdate = { contraproposta_valor: null, contraproposta_motorista_id: null, negociacao_status: 'recusada' };
+      } else {
+        return fail('Ação de negociação desconhecida.');
+      }
+
+      const { data: negData, error: negError } = await supabase
+        .from('corridas')
+        .update(negUpdate)
+        .eq('id', id)
+        .eq('status', 'aguardando')
+        .select('*')
+        .single();
+      if (negError || !negData) {
+        console.error('[PATCH negociacao]', negError);
+        if (negError && /contraproposta|negociacao_status|schema cache/i.test(negError.message)) {
+          return fail('Negociação ainda não ativada: rode o SQL da Etapa 18 no Supabase.', 503);
+        }
+        return fail('Não foi possível concluir a negociação. A corrida pode ter sido aceita por outro motorista.', 409);
+      }
+      return NextResponse.json({ corrida: negData });
+    }
+
     if (!isPassageiro && !isMotorista) {
       return NextResponse.json({ error: 'Não autorizado' }, { status: 403 });
     }
-
-    const body = await request.json();
 
     // Validate status transition if status is provided
     const validStatuses: CorridaStatus[] = [

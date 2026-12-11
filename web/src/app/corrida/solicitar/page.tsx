@@ -115,6 +115,9 @@ export default function SolicitarCorridaPage() {
   const [paraTerceiroNome, setParaTerceiroNome] = useState('');
   const [paraTerceiroTelefone, setParaTerceiroTelefone] = useState('');
   const [codigoEmbarque, setCodigoEmbarque] = useState<string | null>(null);
+  // Negocia (Etapa 18): passageiro propõe o valor que quer pagar
+  const [negociar, setNegociar] = useState(false);
+  const [valorProposto, setValorProposto] = useState('');
   const [taxasMap, setTaxasMap] = useState<Record<string, { pct: number; fixa: number }>>({});
 
   // ── Submit state ──
@@ -239,6 +242,12 @@ export default function SolicitarCorridaPage() {
   // ── Submit handler ──
   const handleSubmit = async () => {
     if (!user || !selectedTipo) return;
+    // Negocia (Etapa 18): valor proposto precisa ser válido antes de enviar
+    const valorNegociado = negociar ? Number(String(valorProposto).replace(',', '.')) : null;
+    if (negociar && (!(valorNegociado && valorNegociado >= 5))) {
+      setError('Informe um valor que você propõe pagar (mínimo R$ 5) ou desative o Negocia.');
+      return;
+    }
     setSubmitting(true);
     setError(null);
 
@@ -268,9 +277,12 @@ export default function SolicitarCorridaPage() {
         para_terceiro_telefone: paraTerceiroTelefone.trim() || null,
         taxa_plataforma_pct_snapshot: split?.taxaPctAplicada ?? null,
         valor_motorista_estimado: split?.motoristaRecebe ?? null,
+        // Negocia (Etapa 18)
+        valor_negociado: valorNegociado,
+        negociacao_status: negociar ? 'aguardando_motorista' : null,
       };
       let { data, error: insertError } = await supabase.from('corridas').insert(extendedPayload).select().single();
-      if (insertError && /codigo_embarque|para_terceiro|taxa_plataforma_pct_snapshot|valor_motorista_estimado|schema cache/i.test(insertError.message)) {
+      if (insertError && /codigo_embarque|para_terceiro|taxa_plataforma_pct_snapshot|valor_motorista_estimado|valor_negociado|negociacao_status|schema cache/i.test(insertError.message)) {
         // SQL da Etapa 17 ainda não executado: cria a corrida sem as colunas novas (código fica na tela)
         ({ data, error: insertError } = await supabase.from('corridas').insert(basePayload).select().single());
       }
@@ -453,6 +465,35 @@ export default function SolicitarCorridaPage() {
                 split={split}
                 paraTerceiroNome={paraTerceiroNome}
               />
+              {/* Negocia (Etapa 18): propor valor */}
+              <div className="mt-4 rounded-2xl border border-border bg-surface-elevated p-4 shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => setNegociar((v) => !v)}
+                  className="flex w-full items-center justify-between text-left"
+                  aria-pressed={negociar}
+                >
+                  <span className="text-sm font-bold text-foreground">💬 Quero negociar o valor</span>
+                  <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${negociar ? 'bg-secondary' : 'bg-foreground-muted/30'}`}>
+                    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${negociar ? 'left-[22px]' : 'left-0.5'}`} />
+                  </span>
+                </button>
+                {negociar && (
+                  <div className="mt-3">
+                    <label htmlFor="valor-proposto" className="text-xs font-medium text-foreground-muted">Valor que você propõe pagar (R$)</label>
+                    <input
+                      id="valor-proposto"
+                      type="text"
+                      inputMode="decimal"
+                      value={valorProposto}
+                      onChange={(e) => setValorProposto(e.target.value.replace(/[^\d.,]/g, ''))}
+                      placeholder={precoEstimado ? precoEstimado.toFixed(2).replace('.', ',') : 'Ex.: 20,00'}
+                      className="mt-1 w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground placeholder:text-foreground-muted/50 transition focus:border-secondary focus:ring-2 focus:ring-secondary/20 focus:outline-none"
+                    />
+                    <p className="mt-1 text-xs text-foreground-muted">O motorista pode aceitar este valor, aceitar a corrida pelo preço estimado ou contrapropor. Nada é cobrado além do que você aceitar.</p>
+                  </div>
+                )}
+              </div>
             </motion.div>
           )}
 
