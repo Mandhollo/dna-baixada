@@ -88,6 +88,13 @@ export interface Corrida {
   passageiros: number;
   cancelado_por?: string | null;
   motivo_cancelamento?: string | null;
+  // Integração padrão 99 (Etapa 17)
+  codigo_embarque?: string | null;
+  para_terceiro_nome?: string | null;
+  para_terceiro_telefone?: string | null;
+  valor_negociado?: number | null;
+  taxa_plataforma_pct_snapshot?: number | null;
+  valor_motorista_estimado?: number | null;
   created_at: string;
   updated_at: string;
   aceita_em?: string | null;
@@ -123,10 +130,10 @@ export interface Avaliacao {
 // CONSTANTES — Tipos de serviço
 // ════════════════════════════════════════════════════════════
 
-export const CORRIDA_TIPOS: { value: CorridaTipo; label: string; icon: string; descricao: string }[] = [
-  { value: 'urbana', label: 'Corrida Urbana', icon: '🚗', descricao: 'Deslocamento dentro da cidade' },
-  { value: 'executivo', label: 'Transporte Executivo', icon: '🎩', descricao: 'Veículo premium com motorista profissional' },
-  { value: 'eletrico_hibrido', label: 'Elétrico/Híbrido', icon: '🍃', descricao: 'Veículos elétricos e híbridos — mobilidade sustentável' },
+export const CORRIDA_TIPOS: { value: CorridaTipo; label: string; icon: string; descricao: string; equivalente99?: string }[] = [
+  { value: 'urbana', label: 'Corrida Urbana', icon: '🚗', descricao: 'Deslocamento dentro da cidade', equivalente99: '≈ 99Pop' },
+  { value: 'executivo', label: 'Transporte Executivo', icon: '🎩', descricao: 'Veículo premium com motorista profissional', equivalente99: '≈ 99Plus / Black' },
+  { value: 'eletrico_hibrido', label: 'Elétrico/Híbrido', icon: '🍃', descricao: 'Veículos elétricos e híbridos — mobilidade sustentável', equivalente99: '≈ 99electric-Pro' },
   { value: 'transfer_aeroporto', label: 'Transfer Aeroporto', icon: '✈️', descricao: 'Guarulhos (GRU) ou Congonhas (CGH)' },
   { value: 'transfer_rodoviaria', label: 'Transfer Rodoviária', icon: '🚌', descricao: 'Ida ou volta da rodoviária' },
   { value: 'transfer_hotel', label: 'Transfer Hotel', icon: '🏨', descricao: 'Transporte de/para hotel' },
@@ -248,6 +255,44 @@ export function calcularRepasse(valorCorrida: number, taxaPercentual: number, ta
   const liquido = Math.round((valorCorrida - taxa) * 100) / 100;
   return { bruto: valorCorrida, taxa, liquido };
 }
+
+/** Padrão 99: código de embarque de 4 dígitos (validado pelo motorista ao iniciar) */
+export function gerarCodigoEmbarque(): string {
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+/**
+ * Split transparente (filosofia DNA Premium × padrão 99):
+ * mostra quanto o passageiro paga, quanto o motorista recebe e quanto a plataforma retém.
+ * `taxaZero` = DNA Pass ativo na corrida → motorista fica com 100%.
+ */
+export function calcularSplitTransparente(
+  preco: number,
+  taxaPercentual: number,
+  opts?: { taxaFixa?: number; taxaZero?: boolean }
+): { passageiroPaga: number; motoristaRecebe: number; plataformaRecebe: number; taxaPctAplicada: number } {
+  const pct = opts?.taxaZero ? 0 : taxaPercentual;
+  const { taxa, liquido } = calcularRepasse(preco, pct, opts?.taxaFixa ?? 0);
+  return {
+    passageiroPaga: Math.round(preco * 100) / 100,
+    motoristaRecebe: liquido,
+    plataformaRecebe: taxa,
+    taxaPctAplicada: pct,
+  };
+}
+
+/** Taxas padrão por tipo (fallback quando config_taxas ainda não foi carregado) — espelha etapa4/16 */
+export const TAXA_PADRAO_PCT: Record<CorridaTipo, number> = {
+  urbana: 15,
+  executivo: 12,
+  eletrico_hibrido: 12,
+  transfer_aeroporto: 10,
+  transfer_rodoviaria: 12,
+  transfer_hotel: 12,
+  transfer_cruzeiro: 10,
+  city_tour: 10,
+  passeio_turistico: 12,
+};
 
 // ════════════════════════════════════════════════════════════
 // TIPOS — Painel Motorista (Etapa 5)

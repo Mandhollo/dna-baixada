@@ -117,6 +117,9 @@ export default function CorridaAtivaPage() {
 
   // Action loading states
   const [actionLoading, setActionLoading] = useState(false);
+  // Padrão 99 (Etapa 17): código de embarque digitado pelo motorista
+  const [codigoDigitado, setCodigoDigitado] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Live tracking state
   const [driverLocation, setDriverLocation] = useState<DriverLocation | null>(null);
@@ -332,15 +335,20 @@ export default function CorridaAtivaPage() {
   const handleIniciar = useCallback(async () => {
     if (actionLoading) return;
     setActionLoading(true);
+    setActionError(null);
     try {
-      await fetch(`/api/corridas/${id}`, {
+      const resp = await fetch(`/api/corridas/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'em_andamento', iniciada_em: new Date().toISOString() }),
+        body: JSON.stringify({ status: 'em_andamento', iniciada_em: new Date().toISOString(), codigo_embarque: codigoDigitado.trim() }),
       });
-    } catch { /* silent */ }
+      if (!resp.ok) {
+        const j = await resp.json().catch(() => null);
+        setActionError(j?.error ?? 'Não foi possível iniciar. Confira o código de embarque.');
+      }
+    } catch { setActionError('Erro de conexão. Tente novamente.'); }
     setActionLoading(false);
-  }, [id, actionLoading]);
+  }, [id, actionLoading, codigoDigitado]);
 
   const handleFinalizar = useCallback(async () => {
     if (actionLoading) return;
@@ -684,6 +692,34 @@ export default function CorridaAtivaPage() {
           </motion.div>
         )}
 
+        {/* ════════ Etapa 17 (padrão 99): código p/ passageiro · quem embarca p/ motorista ════════ */}
+        {corrida.codigo_embarque && corrida.passageiro_id === user?.id && corrida.status !== 'finalizada' && corrida.status !== 'cancelada' && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.22, duration: 0.4 }}
+            className="mb-4 rounded-2xl border border-primary/30 bg-primary/5 p-5 text-center shadow-sm"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wider text-foreground-muted">Seu código de embarque</p>
+            <p className="mt-1 text-4xl font-extrabold tracking-[0.3em] text-foreground">{corrida.codigo_embarque}</p>
+            <p className="mt-1 text-xs text-foreground-muted">Diga este código ao motorista ao entrar. Confira placa e modelo antes de embarcar.</p>
+          </motion.div>
+        )}
+        {corrida.para_terceiro_nome && corrida.motorista_id === user?.id && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.22, duration: 0.4 }}
+            className="mb-4 flex items-center gap-3 rounded-2xl border border-border bg-surface-elevated p-4 shadow-sm"
+          >
+            <Users className="h-5 w-5 shrink-0 text-primary" />
+            <p className="text-sm text-foreground-secondary">
+              Quem vai embarcar: <b className="text-foreground">{corrida.para_terceiro_nome}</b>
+              {corrida.para_terceiro_telefone ? <span className="text-foreground-muted"> · {corrida.para_terceiro_telefone}</span> : null}
+            </p>
+          </motion.div>
+        )}
+
         {/* ════════ Driver Action Buttons ════════ */}
         {isMotorista && (
           <motion.div
@@ -703,14 +739,41 @@ export default function CorridaAtivaPage() {
               </button>
             )}
             {corrida.status === 'aceita' && corrida.motorista_id === user?.id && (
-              <button
-                onClick={handleIniciar}
-                disabled={actionLoading}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-base font-bold text-white shadow-lg shadow-primary/20 transition hover:bg-primary-light hover:shadow-xl disabled:opacity-50"
-              >
-                <Play className="h-5 w-5" />
-                {actionLoading ? 'Iniciando...' : 'Iniciar Corrida'}
-              </button>
+              <div className="space-y-3">
+                {corrida.codigo_embarque && (
+                  <div className="rounded-2xl border border-border bg-surface-elevated p-4 shadow-sm">
+                    <label htmlFor="codigo-embarque" className="flex items-center gap-2 text-sm font-semibold text-foreground-secondary">
+                      <Users className="h-4 w-4 text-primary" />
+                      Código de embarque do passageiro
+                    </label>
+                    <input
+                      id="codigo-embarque"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={4}
+                      value={codigoDigitado}
+                      onChange={(e) => { setCodigoDigitado(e.target.value.replace(/\D/g, '').slice(0, 4)); setActionError(null); }}
+                      placeholder="Digite os 4 dígitos"
+                      className="mt-2 w-full rounded-xl border border-border bg-background px-4 py-3 text-center text-xl font-extrabold tracking-[0.3em] text-foreground placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-foreground-muted/60 focus:border-secondary focus:ring-2 focus:ring-secondary/20 focus:outline-none"
+                    />
+                    <p className="mt-1 text-xs text-foreground-muted">Peça o código a quem vai embarcar antes de iniciar (padrão 99).</p>
+                  </div>
+                )}
+                {actionError && (
+                  <p className="flex items-center gap-2 rounded-xl bg-accent2/10 px-4 py-3 text-sm font-medium text-accent2">
+                    <AlertTriangle className="h-4 w-4 shrink-0" /> {actionError}
+                  </p>
+                )}
+                <button
+                  onClick={handleIniciar}
+                  disabled={actionLoading || (!!corrida.codigo_embarque && codigoDigitado.length !== 4)}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-base font-bold text-white shadow-lg shadow-primary/20 transition hover:bg-primary-light hover:shadow-xl disabled:opacity-50"
+                >
+                  <Play className="h-5 w-5" />
+                  {actionLoading ? 'Iniciando...' : 'Iniciar Corrida'}
+                </button>
+              </div>
             )}
             {corrida.status === 'em_andamento' && corrida.motorista_id === user?.id && (
               <button

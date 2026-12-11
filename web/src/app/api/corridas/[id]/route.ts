@@ -148,7 +148,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     // First fetch the corrida to verify ownership
     const { data: existing, error: fetchError } = await supabase
       .from('corridas')
-      .select('passageiro_id, motorista_id')
+      .select('passageiro_id, motorista_id, codigo_embarque')
       .eq('id', id)
       .single();
 
@@ -185,6 +185,17 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         },
         { status: 400 },
       );
+    }
+
+    // Padrão 99 (Etapa 17): iniciar a corrida exige o código de embarque
+    // quando a corrida foi criada com um. Corridas antigas (sem código) seguem o fluxo antigo.
+    if (body.status === 'em_andamento' && corrida.codigo_embarque) {
+      if (!isMotorista || String(body.codigo_embarque ?? '') !== String(corrida.codigo_embarque)) {
+        return NextResponse.json(
+          { error: 'Código de embarque incorreto. Peça o código ao passageiro.' },
+          { status: 400 },
+        );
+      }
     }
 
     // Build update payload — restrict fields by role

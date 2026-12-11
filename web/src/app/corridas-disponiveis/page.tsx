@@ -16,7 +16,7 @@ import {
   Radio,
 } from 'lucide-react';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { supabase, CORRIDA_TIPOS, type Corrida, type Motorista } from '@/lib/supabase';
+import { supabase, CORRIDA_TIPOS, calcularSplitTransparente, TAXA_PADRAO_PCT, type Corrida, type CorridaTipo, type Motorista } from '@/lib/supabase';
 
 /* ─── helpers ─── */
 
@@ -304,6 +304,15 @@ function RideCard({
   disabled: boolean;
 }) {
   const tipo = getTipoConfig(corrida.tipo);
+  // Etapa 17 (padrão 99): split transparente na decisão do motorista.
+  // Usa o snapshot gravado na solicitação; fallback = taxa padrão do tipo.
+  const split = corrida.preco_estimado
+    ? {
+        passageiroPaga: corrida.preco_estimado,
+        motoristaRecebe: corrida.valor_motorista_estimado ?? calcularSplitTransparente(corrida.preco_estimado, TAXA_PADRAO_PCT[corrida.tipo as CorridaTipo] ?? 15).motoristaRecebe,
+        taxaPctAplicada: corrida.taxa_plataforma_pct_snapshot ?? (TAXA_PADRAO_PCT[corrida.tipo as CorridaTipo] ?? 15),
+      }
+    : null;
 
   return (
     <motion.div
@@ -391,6 +400,21 @@ function RideCard({
       {corrida.observacoes && (
         <div className="mt-3 rounded-xl bg-background-secondary px-3 py-2">
           <p className="text-xs text-foreground-muted">{corrida.observacoes}</p>
+        </div>
+      )}
+
+      {/* Etapa 17: split transparente + quem vai embarcar */}
+      {split && (
+        <div className="mt-3 space-y-1 rounded-xl bg-background-secondary px-3 py-2 text-xs text-foreground-secondary">
+          <p className="flex justify-between"><span>Você recebe</span><b className="text-secondary">{formatCurrency(split.motoristaRecebe)}</b></p>
+          <p className="flex justify-between text-foreground-muted"><span>Passageiro paga</span><span>{formatCurrency(split.passageiroPaga)}</span></p>
+          <p className="flex justify-between text-foreground-muted"><span>Taxa DNA ({split.taxaPctAplicada}%)</span><span>{formatCurrency(split.passageiroPaga - split.motoristaRecebe)}</span></p>
+          {corrida.para_terceiro_nome && (
+            <p className="pt-1 text-foreground-muted">Quem vai embarcar: <b className="text-foreground">{corrida.para_terceiro_nome}</b></p>
+          )}
+          {corrida.valor_negociado != null && (
+            <p className="text-foreground-muted">Passageiro propõe pagar <b className="text-foreground">{formatCurrency(corrida.valor_negociado)}</b> nesta corrida</p>
+          )}
         </div>
       )}
 

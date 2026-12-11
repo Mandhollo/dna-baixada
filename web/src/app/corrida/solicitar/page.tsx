@@ -21,7 +21,7 @@ import {
   Locate,
 } from 'lucide-react';
 import { useAuth } from '@/components/auth/AuthProvider';
-import { supabase, CORRIDA_TIPOS, calcularPrecoEstimado } from '@/lib/supabase';
+import { supabase, CORRIDA_TIPOS, calcularPrecoEstimado, gerarCodigoEmbarque, calcularSplitTransparente, TAXA_PADRAO_PCT, formatarBRL } from '@/lib/supabase';
 import type { CorridaTipo, FormaPagamento } from '@/lib/supabase';
 import PagamentoPix from '@/components/pagamento/PagamentoPix';
 import dynamic from 'next/dynamic';
@@ -111,6 +111,11 @@ export default function SolicitarCorridaPage() {
   const [passageiros, setPassageiros] = useState(1);
   const [observacoes, setObservacoes] = useState('');
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>('pix');
+  // Padrão 99 (Etapa 17): pedir para outra pessoa + código de embarque + taxa real
+  const [paraTerceiroNome, setParaTerceiroNome] = useState('');
+  const [paraTerceiroTelefone, setParaTerceiroTelefone] = useState('');
+  const [codigoEmbarque, setCodigoEmbarque] = useState<string | null>(null);
+  const [taxasMap, setTaxasMap] = useState<Record<string, { pct: number; fixa: number }>>({});
 
   // ── Submit state ──
   const [submitting, setSubmitting] = useState(false);
@@ -150,6 +155,26 @@ export default function SolicitarCorridaPage() {
     if (!selectedTipo) return 0;
     return calcularPrecoEstimado(selectedTipo, distanceKm, passageiros);
   }, [selectedTipo, distanceKm, passageiros]);
+
+  // Taxa real da plataforma (config_taxas) p/ split transparente; fallback = padrão do SQL
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const { data } = await supabase.from('config_taxas').select('tipo_corrida, taxa_percentual, taxa_fixa').eq('ativo', true);
+      if (!alive || !data) return;
+      const map: Record<string, { pct: number; fixa: number }> = {};
+      for (const t of data) map[t.tipo_corrida as string] = { pct: Number(t.taxa_percentual), fixa: Number(t.taxa_fixa ?? 0) };
+      setTaxasMap(map);
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  const split = useMemo(() => {
+    if (!selectedTipo) return null;
+    const cfg = taxasMap[selectedTipo];
+    const pct = cfg?.pct ?? TAXA_PADRAO_PCT[selectedTipo];
+    return calcularSplitTransparente(precoEstimado, pct, { taxaFixa: cfg?.fixa ?? 0 });
+  }, [selectedTipo, precoEstimado, taxasMap]);
 
   // ── Get real GPS location ──
   const handleUseLocation = async () => {
@@ -218,25 +243,37 @@ export default function SolicitarCorridaPage() {
     setError(null);
 
     try {
-      const { data, error: insertError } = await supabase
-        .from('corridas')
-        .insert({
-          passageiro_id: user.id,
-          tipo: selectedTipo,
-          origem_endereco: origem.trim(),
-          destino_endereco: destino.trim() || null,
-          origem_lat: originCoord?.lat ?? null,
-          origem_lng: originCoord?.lng ?? null,
-          destino_lat: destCoord?.lat ?? null,
-          destino_lng: destCoord?.lng ?? null,
-          passageiros,
-          observacoes: observacoes.trim() || null,
-          preco_estimado: precoEstimado,
-          forma_pagamento: formaPagamento,
-          status: 'aguardando',
-        })
-        .select()
-        .single();
+      // Padrão 99 (Etapa 17): código de embarque + snapshot do split + passageiro terceiro
+      const codigo = gerarCodigoEmbarque();
+      setCodigoEmbarque(codigo);
+      const basePayload = {
+        passageiro_id: user.id,
+        tipo: selectedTipo,
+        origem_endereco: origem.trim(),
+        destino_endereco: destino.trim() || null,
+        origem_lat: originCoord?.lat ?? null,
+        origem_lng: originCoord?.lng ?? null,
+        destino_lat: destCoord?.lat ?? null,
+        destino_lng: destCoord?.lng ?? null,
+        passageiros,
+        observacoes: observacoes.trim() || null,
+        preco_estimado: precoEstimado,
+        forma_pagamento: formaPagamento,
+        status: 'aguardando',
+      };
+      const extendedPayload = {
+        ...basePayload,
+        codigo_embarque: codigo,
+        para_terceiro_nome: paraTerceiroNome.trim() || null,
+        para_terceiro_telefone: paraTerceiroTelefone.trim() || null,
+        taxa_plataforma_pct_snapshot: split?.taxaPctAplicada ?? null,
+        valor_motorista_estimado: split?.motoristaRecebe ?? null,
+      };
+      let { data, error: insertError } = await supabase.from('corridas').insert(extendedPayload).select().single();
+      if (insertError && /codigo_embarque|para_terceiro|taxa_plataforma_pct_snapshot|valor_motorista_estimado|schema cache/i.test(insertError.message)) {
+        // SQL da Etapa 17 ainda não executado: cria a corrida sem as colunas novas (código fica na tela)
+        ({ data, error: insertError } = await supabase.from('corridas').insert(basePayload).select().single());
+      }
 
       if (insertError) {
         setError(insertError.message);
@@ -386,6 +423,11 @@ export default function SolicitarCorridaPage() {
                 distanceKm={distanceKm}
                 onUseLocation={handleUseLocation}
                 gettingLocation={gettingLocation}
+                paraTerceiroNome={paraTerceiroNome}
+                setParaTerceiroNome={setParaTerceiroNome}
+                paraTerceiroTelefone={paraTerceiroTelefone}
+                setParaTerceiroTelefone={setParaTerceiroTelefone}
+                split={split}
               />
             </motion.div>
           )}
@@ -408,6 +450,8 @@ export default function SolicitarCorridaPage() {
                 observacoes={observacoes}
                 formaPagamento={selectedPagamentoObj!}
                 precoEstimado={precoEstimado}
+                split={split}
+                paraTerceiroNome={paraTerceiroNome}
               />
             </motion.div>
           )}
@@ -422,6 +466,13 @@ export default function SolicitarCorridaPage() {
               exit="exit"
               transition={{ duration: 0.3, ease: 'easeInOut' }}
             >
+              {codigoEmbarque && (
+                <div className="mb-4 rounded-2xl border border-primary/30 bg-primary/5 p-5 text-center">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-foreground-muted">Código de embarque</p>
+                  <p className="mt-1 text-4xl font-extrabold tracking-[0.3em] text-foreground">{codigoEmbarque}</p>
+                  <p className="mt-1 text-xs text-foreground-muted">Diga este código ao motorista ao entrar. Confira placa e modelo antes.</p>
+                </div>
+              )}
               <PagamentoPix
                 valor={precoEstimado}
                 corridaId={corridaId}
@@ -587,6 +638,11 @@ function StepTwo({
   distanceKm,
   onUseLocation,
   gettingLocation,
+  paraTerceiroNome,
+  setParaTerceiroNome,
+  paraTerceiroTelefone,
+  setParaTerceiroTelefone,
+  split,
 }: {
   origem: string;
   setOrigem: (v: string) => void;
@@ -606,6 +662,11 @@ function StepTwo({
   distanceKm?: number;
   onUseLocation: () => void;
   gettingLocation: boolean;
+  paraTerceiroNome: string;
+  setParaTerceiroNome: (v: string) => void;
+  paraTerceiroTelefone: string;
+  setParaTerceiroTelefone: (v: string) => void;
+  split: { passageiroPaga: number; motoristaRecebe: number; plataformaRecebe: number; taxaPctAplicada: number } | null;
 }) {
   return (
     <div className="space-y-5">
@@ -739,6 +800,27 @@ function StepTwo({
             ? `Baseado em ${distanceKm} km de distância • Valor sujeito a alteração`
             : 'Valor sujeito a alteração conforme trajeto real'}
         </p>
+        {split && precoEstimado > 0 && (
+          <div className="mt-3 space-y-1 border-t border-accent/20 pt-3 text-xs text-foreground-secondary">
+            <p className="flex justify-between"><span>Você paga</span><b>{formatarBRL(split.passageiroPaga)}</b></p>
+            <p className="flex justify-between"><span>Motorista recebe</span><b className="text-secondary">{formatarBRL(split.motoristaRecebe)}</b></p>
+            <p className="flex justify-between"><span>Taxa DNA ({split.taxaPctAplicada}%)</span><span>{formatarBRL(split.plataformaRecebe)}</span></p>
+            <p className="text-foreground-muted">Transparência DNA: com DNA Pass ativo, o motorista fica com 100%.</p>
+          </div>
+        )}
+      </motion.div>
+
+      {/* ── Pedir para outra pessoa (padrão 99) ── */}
+      <motion.div {...fadeUp} transition={{ delay: 0.32 }}>
+        <label className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-foreground-secondary">
+          <Users className="h-4 w-4 text-primary" />
+          Quem vai embarcar? (opcional)
+        </label>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <input type="text" value={paraTerceiroNome} onChange={(e) => setParaTerceiroNome(e.target.value)} placeholder="Nome de quem vai embarcar" className="w-full rounded-xl border border-border bg-surface-elevated px-4 py-3 text-sm text-foreground placeholder:text-foreground-muted/50 transition focus:border-secondary focus:ring-2 focus:ring-secondary/20 focus:outline-none" />
+          <input type="tel" value={paraTerceiroTelefone} onChange={(e) => setParaTerceiroTelefone(e.target.value)} placeholder="WhatsApp de quem vai embarcar" className="w-full rounded-xl border border-border bg-surface-elevated px-4 py-3 text-sm text-foreground placeholder:text-foreground-muted/50 transition focus:border-secondary focus:ring-2 focus:ring-secondary/20 focus:outline-none" />
+        </div>
+        <p className="mt-1 text-xs text-foreground-muted">Se outra pessoa for embarcar, o motorista vê o nome dela — mais segurança para os dois.</p>
       </motion.div>
 
       {/* ── Forma de pagamento ── */}
@@ -795,6 +877,8 @@ function StepThree({
   observacoes,
   formaPagamento,
   precoEstimado,
+  split,
+  paraTerceiroNome,
 }: {
   tipoObj: (typeof CORRIDA_TIPOS)[number];
   origem: string;
@@ -803,6 +887,8 @@ function StepThree({
   observacoes: string;
   formaPagamento: (typeof PAGAMENTO_OPTIONS)[number];
   precoEstimado: number;
+  split: { passageiroPaga: number; motoristaRecebe: number; plataformaRecebe: number; taxaPctAplicada: number } | null;
+  paraTerceiroNome: string;
 }) {
   return (
     <div className="space-y-5">
@@ -859,6 +945,13 @@ function StepThree({
           label="Pagamento"
           value={formaPagamento.label}
         />
+        {paraTerceiroNome.trim() && (
+          <DetailRow
+            icon={<Users className="h-4 w-4 text-primary" />}
+            label="Quem vai embarcar"
+            value={paraTerceiroNome.trim()}
+          />
+        )}
       </motion.div>
 
       {/* ── Price highlight ── */}
@@ -877,6 +970,17 @@ function StepThree({
           O valor final pode variar conforme o trajeto
         </p>
       </motion.div>
+
+      {/* ── Split transparente (DNA × padrão 99) ── */}
+      {split && precoEstimado > 0 && (
+        <motion.div {...fadeUp} transition={{ delay: 0.25 }} className="space-y-2 rounded-2xl border border-border bg-surface-elevated p-5 text-sm shadow-sm">
+          <p className="font-bold text-foreground">Para onde vai seu dinheiro?</p>
+          <p className="flex justify-between"><span className="text-foreground-muted">Você paga</span><b>{formatarBRL(split.passageiroPaga)}</b></p>
+          <p className="flex justify-between"><span className="text-foreground-muted">Motorista recebe</span><b className="text-secondary">{formatarBRL(split.motoristaRecebe)}</b></p>
+          <p className="flex justify-between"><span className="text-foreground-muted">Taxa DNA ({split.taxaPctAplicada}%)</span><span>{formatarBRL(split.plataformaRecebe)}</span></p>
+          <p className="text-xs text-foreground-muted">Sem cobrança oculta. Com DNA Pass ativo, o motorista fica com 100% da corrida.</p>
+        </motion.div>
+      )}
     </div>
   );
 }
