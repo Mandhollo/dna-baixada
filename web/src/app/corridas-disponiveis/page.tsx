@@ -307,6 +307,7 @@ function RideCard({
   disabled: boolean;
 }) {
   const tipo = getTipoConfig(corrida.tipo);
+  const router = useRouter();
   // Negocia (Etapa 18): contraproposta do motorista via API
   const [contraValor, setContraValor] = useState('');
   const [negBusy, setNegBusy] = useState(false);
@@ -327,6 +328,7 @@ function RideCard({
       if (acao === 'aceitar_proposta') { onAccept(corrida.id); return; }
       setNegMsg('Contraproposta enviada 💬 O passageiro decide na tela da corrida.');
       onNegociado?.();
+      router.push(`/corrida/${corrida.id}`);
     } catch { setNegMsg('Erro de conexão. Tente novamente.'); }
     setNegBusy(false);
   };

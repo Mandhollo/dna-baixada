@@ -194,35 +194,39 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       } else if (acao === 'contrapropor') {
         const v = Number(body.contraproposta_valor ?? 0);
         if (!(v >= 5)) return fail('Valor contraproposto inválido (mínimo R$ 5).');
+        // Contrapropor = assumir a corrida com preço proposto: a RLS de corridas
+        // só libera update do motorista quando motorista_id = auth.uid(), então
+        // a corrida sai da pool ('aceita') até o passageiro aceitar ou recusar.
+        // Recusar (passageiro) devolve a corrida para 'aguardando' com motorista null.
         negUpdate = {
+          status: 'aceita', motorista_id: user.id, aceita_em: new Date().toISOString(),
           contraproposta_valor: Math.round(v * 100) / 100,
           contraproposta_motorista_id: user.id, negociacao_status: 'contraproposta',
         };
       } else if (acao === 'aceitar_contraproposta') {
         if (!isPassageiro) return fail('Apenas o passageiro pode aceitar a contraproposta.', 403);
-        if (corrida.status !== 'aguardando' || corrida.negociacao_status !== 'contraproposta') return fail('Não há contraproposta ativa nesta corrida.');
+        if (corrida.status !== 'aceita' || corrida.negociacao_status !== 'contraproposta') return fail('Não há contraproposta ativa nesta corrida.');
         const v = Number(corrida.contraproposta_valor ?? 0);
         const motId = String(corrida.contraproposta_motorista_id ?? '');
-        if (!(v > 0) || !motId) return fail('Contraproposta inválida ou expirada.');
+        if (!(v > 0) || !motId || corrida.motorista_id !== motId) return fail('Contraproposta inválida ou expirada.');
         negUpdate = {
-          status: 'aceita', motorista_id: motId, aceita_em: new Date().toISOString(),
           preco_estimado: v, valor_motorista_estimado: motoristaRecebe(v), negociacao_status: 'aceita',
         };
       } else if (acao === 'recusar_contraproposta') {
         if (!isPassageiro) return fail('Apenas o passageiro pode recusar a contraproposta.', 403);
-        if (corrida.status !== 'aguardando' || corrida.negociacao_status !== 'contraproposta') return fail('Não há contraproposta ativa nesta corrida.');
-        negUpdate = { contraproposta_valor: null, contraproposta_motorista_id: null, negociacao_status: 'recusada' };
+        if (corrida.status !== 'aceita' || corrida.negociacao_status !== 'contraproposta') return fail('Não há contraproposta ativa nesta corrida.');
+        negUpdate = { status: 'aguardando', motorista_id: null, contraproposta_valor: null, contraproposta_motorista_id: null, negociacao_status: 'recusada' };
       } else {
         return fail('Ação de negociação desconhecida.');
       }
 
-      const { data: negData, error: negError } = await supabase
-        .from('corridas')
-        .update(negUpdate)
-        .eq('id', id)
-        .eq('status', 'aguardando')
-        .select('*')
-        .single();
+      let negQuery = supabase.from('corridas').update(negUpdate).eq('id', id);
+      // Guarda de corrida: proposta/contraproposta só sobre 'aguardando';
+      // aceite/recusa da contraproposta só sobre a contraproposta ativa ('aceita').
+      negQuery = (acao === 'aceitar_contraproposta' || acao === 'recusar_contraproposta')
+        ? negQuery.eq('status', 'aceita').eq('negociacao_status', 'contraproposta')
+        : negQuery.eq('status', 'aguardando');
+      const { data: negData, error: negError } = await negQuery.select('*').single();
       if (negError || !negData) {
         console.error('[PATCH negociacao]', negError);
         if (negError && (negError.code === '42501' || /row-level security/i.test(negError.message))) {

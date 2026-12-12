@@ -739,7 +739,7 @@ export default function CorridaAtivaPage() {
         )}
 
         {/* ════════ Negocia (Etapa 18): contraproposta aguardando o passageiro ════════ */}
-        {corrida.negociacao_status === 'contraproposta' && corrida.contraproposta_valor != null && corrida.passageiro_id === user?.id && corrida.status === 'aguardando' && (
+        {corrida.negociacao_status === 'contraproposta' && corrida.contraproposta_valor != null && corrida.passageiro_id === user?.id && corrida.status === 'aceita' && (
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
