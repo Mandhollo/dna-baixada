@@ -22,6 +22,17 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/* Traduz erros crus do Supabase (ex.: "Failed to fetch" quando o projeto
+   está pausado/fora do ar) para mensagem clara em português. */
+function erroAmigavel(error: { message?: string; name?: string } | null): string {
+  if (!error) return '';
+  const msg = error.message ?? '';
+  if (error.name === 'AuthRetryableFetchError' || /failed to fetch|fetch/i.test(msg)) {
+    return 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente em alguns instantes.';
+  }
+  return msg;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -99,7 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signIn = async (email: string, password: string) => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
-      return { error: error.message };
+      return { error: erroAmigavel(error) };
     }
     return { error: null };
   };
@@ -117,7 +128,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
     });
     if (error) {
-      return { error: error.message };
+      return { error: erroAmigavel(error) };
     }
     return { error: null };
   };
@@ -133,7 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
     });
     if (error) {
-      return { error: error.message };
+      return { error: erroAmigavel(error) };
     }
     return { error: null };
   };
