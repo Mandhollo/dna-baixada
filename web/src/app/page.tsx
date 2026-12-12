@@ -48,9 +48,9 @@ function Hero() {
       <img
         src="https://upload.wikimedia.org/wikipedia/commons/5/58/Ba%C3%ADa_e_Orla_de_Santos_Ponta_da_Praia_%282769017402%29.jpg"
         alt="Orla da praia de Santos, Baixada Santista"
-        className="absolute inset-0 h-full w-full object-cover opacity-30"
+        className="absolute inset-0 h-full w-full object-cover opacity-50"
       />
-      <div className="absolute inset-0 bg-gradient-to-b from-primary/60 via-transparent to-primary/80" />
+      <div className="absolute inset-0 bg-gradient-to-b from-primary/50 via-primary/20 to-primary/70" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_40%,rgba(245,166,35,.15),transparent_60%)]" />
 
       <div className="relative z-10 mx-auto max-w-5xl px-6 py-32 text-center text-white">
