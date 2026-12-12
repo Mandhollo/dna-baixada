@@ -37,6 +37,7 @@ import {
   CAMPANHA_TIPO_LABELS,
   formatarBRL,
 } from '@/lib/supabase';
+import { fotoParceiro } from '@/lib/fotos-fallback';
 import type {
   Estabelecimento,
   CampanhaPromocional,
@@ -406,10 +407,10 @@ export default function ParceiroDetailPage({
           Hero
       ═════════════════════════════════════════════════════════ */}
       <section className="relative h-[360px] sm:h-[440px] overflow-hidden">
-        {estab.foto_url ? (
+        {fotoParceiro(estab) ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
-            src={estab.foto_url}
+            src={fotoParceiro(estab) as string}
             alt={estab.nome}
             className="w-full h-full object-cover"
           />

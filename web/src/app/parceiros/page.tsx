@@ -22,6 +22,7 @@ import {
   MessageCircle,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { fotoParceiro } from '@/lib/fotos-fallback';
 import type {
   Estabelecimento,
   EstabelecimentoCategoria,
@@ -87,6 +88,7 @@ function EstabelecimentoCard({
 }) {
   const { t } = useTranslation();
   const cat = ESTABELECIMENTO_CATEGORIA_LABELS[est.categoria];
+  const foto = fotoParceiro(est);
   return (
     <Link href={`/parceiros/${est.slug}`}>
       <motion.div
@@ -95,9 +97,9 @@ function EstabelecimentoCard({
       >
         {/* Image / gradient */}
         <div className="relative h-48 w-full overflow-hidden bg-gradient-to-br from-primary to-secondary">
-          {est.foto_url ? (
+          {foto ? (
             <Image
-              src={est.foto_url}
+              src={foto}
               alt={est.nome}
               fill
               className="object-cover transition duration-500 group-hover:scale-105"

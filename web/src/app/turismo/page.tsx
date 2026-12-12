@@ -175,10 +175,20 @@ export default function TurismoPage() {
                     custom={i}
                     className="group rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 bg-white cursor-pointer"
                   >
-                    <div className={`relative h-44 bg-gradient-to-br ${categoriaGrad[ponto.categoria] ?? 'from-primary to-secondary'} flex items-center justify-center`}>
-                      <div className="text-white/50 group-hover:scale-110 transition-transform">
-                        {categoriaIcon[ponto.categoria] ?? <MapPin size={48} />}
-                      </div>
+                    <div className={`relative h-44 bg-gradient-to-br ${categoriaGrad[ponto.categoria] ?? 'from-primary to-secondary'} flex items-center justify-center overflow-hidden`}>
+                      {ponto.foto_url ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={ponto.foto_url}
+                          alt={ponto.nome}
+                          loading="lazy"
+                          className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        />
+                      ) : (
+                        <div className="text-white/50 group-hover:scale-110 transition-transform">
+                          {categoriaIcon[ponto.categoria] ?? <MapPin size={48} />}
+                        </div>
+                      )}
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors" />
                       {/* Badges */}
                       <div className="absolute top-3 left-3 flex gap-2">

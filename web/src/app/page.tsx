@@ -43,6 +43,14 @@ function Hero() {
     <section className="relative min-h-screen flex items-center justify-center overflow-hidden">
       {/* gradient bg */}
       <div className="absolute inset-0 bg-gradient-to-br from-primary via-primary-light to-secondary" />
+      {/* Foto real da orla de Santos (Wikimedia Commons) · baixa opacidade sobre o gradiente */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="https://upload.wikimedia.org/wikipedia/commons/5/58/Ba%C3%ADa_e_Orla_de_Santos_Ponta_da_Praia_%282769017402%29.jpg"
+        alt="Orla da praia de Santos, Baixada Santista"
+        className="absolute inset-0 h-full w-full object-cover opacity-30"
+      />
+      <div className="absolute inset-0 bg-gradient-to-b from-primary/60 via-transparent to-primary/80" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_40%,rgba(245,166,35,.15),transparent_60%)]" />
 
       <div className="relative z-10 mx-auto max-w-5xl px-6 py-32 text-center text-white">
