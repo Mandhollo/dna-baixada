@@ -225,6 +225,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         .single();
       if (negError || !negData) {
         console.error('[PATCH negociacao]', negError);
+        if (negError && (negError.code === '42501' || /row-level security/i.test(negError.message))) {
+          return fail('Negociação sem permissão no banco de dados. Rode o SQL da Etapa 19 no Supabase.', 503);
+        }
         if (negError && /contraproposta|negociacao_status|schema cache/i.test(negError.message)) {
           return fail('Negociação ainda não ativada: rode o SQL da Etapa 18 no Supabase.', 503);
         }
