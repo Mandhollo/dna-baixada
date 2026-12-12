@@ -5,7 +5,6 @@ import { useTranslation } from '@/components/i18n/LanguageProvider';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
-import Image from 'next/image';
 import {
   ArrowLeft,
   Search,
@@ -98,12 +97,12 @@ function EstabelecimentoCard({
         {/* Image / gradient */}
         <div className="relative h-48 w-full overflow-hidden bg-gradient-to-br from-primary to-secondary">
           {foto ? (
-            <Image
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
               src={foto}
               alt={est.nome}
-              fill
-              className="object-cover transition duration-500 group-hover:scale-105"
-              sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+              loading="lazy"
+              className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
             />
           ) : (
             <div className="flex h-full items-center justify-center">
