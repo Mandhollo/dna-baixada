@@ -199,7 +199,22 @@ export default function CorridaAtivaPage() {
       )
       .subscribe();
 
+    // Fallback: se o evento realtime falhar/demorar (ex.: tabela fora da
+    // publication), recarrega a corrida a cada 15s para a tela não ficar presa.
+    const buscarAtual = async () => {
+      const { data } = await supabase
+        .from('corridas')
+        .select(
+          '*, passageiro:profiles!corridas_passageiro_id_fkey(*), motorista:profiles!corridas_motorista_id_fkey(*, motoristas(*))',
+        )
+        .eq('id', id)
+        .single();
+      if (data) setCorrida(data as Corrida);
+    };
+    const intervalo = setInterval(buscarAtual, 15000);
+
     return () => {
+      clearInterval(intervalo);
       supabase.removeChannel(channel);
     };
   }, [id]);
@@ -319,18 +334,33 @@ export default function CorridaAtivaPage() {
   }, [newMessage, user, id, sendingMsg]);
 
   // ── Driver actions (via API PATCH for server-side validation) ──
+  // Recarrega a corrida (com joins) e atualiza a tela na hora após uma ação.
+  // Não depende só do realtime: se o evento demorar/falhar, a ação do próprio
+  // usuário reflete imediatamente.
+  const recarregarCorrida = useCallback(async () => {
+    const { data } = await supabase
+      .from('corridas')
+      .select(
+        '*, passageiro:profiles!corridas_passageiro_id_fkey(*), motorista:profiles!corridas_motorista_id_fkey(*, motoristas(*))',
+      )
+      .eq('id', id)
+      .single();
+    if (data) setCorrida(data as Corrida);
+  }, [id]);
+
   const handleAceitar = useCallback(async () => {
     if (!user || actionLoading) return;
     setActionLoading(true);
     try {
-      await fetch(`/api/corridas/${id}`, {
+      const resp = await fetch(`/api/corridas/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ motorista_id: user.id, status: 'aceita', aceita_em: new Date().toISOString() }),
       });
+      if (resp.ok) await recarregarCorrida();
     } catch { /* silent */ }
     setActionLoading(false);
-  }, [user, id, actionLoading]);
+  }, [user, id, actionLoading, recarregarCorrida]);
 
   const handleIniciar = useCallback(async () => {
     if (actionLoading) return;
@@ -345,10 +375,12 @@ export default function CorridaAtivaPage() {
       if (!resp.ok) {
         const j = await resp.json().catch(() => null);
         setActionError(j?.error ?? 'Não foi possível iniciar. Confira o código de embarque.');
+      } else {
+        await recarregarCorrida();
       }
     } catch { setActionError('Erro de conexão. Tente novamente.'); }
     setActionLoading(false);
-  }, [id, actionLoading, codigoDigitado]);
+  }, [id, actionLoading, codigoDigitado, recarregarCorrida]);
 
   // Negocia (Etapa 18): passageiro aceita/recusa a contraproposta do motorista
   const [negMsg, setNegMsg] = useState<string | null>(null);
@@ -363,16 +395,16 @@ export default function CorridaAtivaPage() {
       });
       const j = await resp.json().catch(() => null);
       if (!resp.ok) setNegMsg(j?.error ?? 'Não foi possível responder agora. Tente novamente.');
-      // sucesso: o realtime da página atualiza a corrida (status/preço/motorista)
+      else await recarregarCorrida();
     } catch { setNegMsg('Erro de conexão. Tente novamente.'); }
     setActionLoading(false);
-  }, [id, actionLoading]);
+  }, [id, actionLoading, recarregarCorrida]);
 
   const handleFinalizar = useCallback(async () => {
     if (actionLoading) return;
     setActionLoading(true);
     try {
-      await fetch(`/api/corridas/${id}`, {
+      const resp = await fetch(`/api/corridas/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -381,23 +413,25 @@ export default function CorridaAtivaPage() {
           ...(corrida?.preco_estimado ? { preco_final: corrida.preco_estimado } : {}),
         }),
       });
+      if (resp.ok) await recarregarCorrida();
     } catch { /* silent */ }
     setActionLoading(false);
-  }, [id, actionLoading, corrida?.preco_estimado]);
+  }, [id, actionLoading, corrida?.preco_estimado, recarregarCorrida]);
 
   // ── Cancel (passageiro) ──
   const handleCancelar = useCallback(async () => {
     if (!user || actionLoading) return;
     setActionLoading(true);
     try {
-      await fetch(`/api/corridas/${id}`, {
+      const resp = await fetch(`/api/corridas/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'cancelada', cancelado_por: user.id, motivo_cancelamento: 'Cancelado pelo passageiro' }),
       });
+      if (resp.ok) await recarregarCorrida();
     } catch { /* silent */ }
     setActionLoading(false);
-  }, [user, id, actionLoading]);
+  }, [user, id, actionLoading, recarregarCorrida]);
 
   // ── Submit rating ──
   const handleSubmitRating = useCallback(async () => {
