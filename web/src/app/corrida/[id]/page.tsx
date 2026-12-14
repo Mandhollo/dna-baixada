@@ -375,11 +375,15 @@ export default function CorridaAtivaPage() {
       await fetch(`/api/corridas/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'finalizada', finalizada_em: new Date().toISOString() }),
+        body: JSON.stringify({
+          status: 'finalizada', finalizada_em: new Date().toISOString(),
+          // Grava o preço final (estimado/negociado) para o financeiro bater centavo a centavo
+          ...(corrida?.preco_estimado ? { preco_final: corrida.preco_estimado } : {}),
+        }),
       });
     } catch { /* silent */ }
     setActionLoading(false);
-  }, [id, actionLoading]);
+  }, [id, actionLoading, corrida?.preco_estimado]);
 
   // ── Cancel (passageiro) ──
   const handleCancelar = useCallback(async () => {
